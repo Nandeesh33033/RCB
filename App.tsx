@@ -197,12 +197,31 @@ const App: React.FC = () => {
   const deleteMedicine = (id: string) => {
     if (window.confirm("Are you sure you want to delete this medicine?")) {
         setAllMedicines(prev => prev.filter(m => m.id !== id));
+        // Remove associated logs so it clears from Weekly Report
+        setAllLogs(prev => prev.filter(l => l.medicineId !== id));
+        
+        if (activeReminder?.id === id) {
+           setActiveReminder(null);
+        }
     }
   };
 
-  const addLog = (medicineId: string, status: 'taken' | 'missed', ownerId?: string) => {
+  const addLog = useCallback((medicineId: string, status: 'taken' | 'missed', ownerId?: string) => {
     const cid = ownerId || currentUser?.caretakerPhone;
     if (!cid) return;
+
+    // Prevent duplicates for the same day and medicine
+    const todayStr = new Date().toDateString();
+    const isDuplicate = allLogs.some(l => 
+        l.medicineId === medicineId && 
+        l.timestamp.toDateString() === todayStr
+    );
+
+    if (isDuplicate) {
+        // Log exists, just close the modal
+        setActiveReminder(null);
+        return;
+    }
 
     const newLog: Log = {
       id: Date.now().toString(),
@@ -213,7 +232,7 @@ const App: React.FC = () => {
     };
     setAllLogs(prev => [...prev, newLog]);
     setActiveReminder(null);
-  };
+  }, [allLogs, currentUser]);
   
   const sendSmsViaApi = async (phone: string, message: string, imageUrl?: string): Promise<{ success: boolean; error?: string }> => {
     if (!phone) return { success: false, error: 'Missing Phone' };
@@ -316,8 +335,6 @@ const App: React.FC = () => {
 
       // 2. Check State Persistence (Blocks subsequent attempts after successful send)
       if (lastSmsTime[smsKey]) {
-          // Ensure log exists if somehow state says SMS sent but log missing
-          addLog(activeReminder.id, 'missed', activeReminder.caretakerId);
           return;
       }
 
@@ -342,7 +359,7 @@ const App: React.FC = () => {
       }
       addLog(activeReminder.id, 'missed', activeReminder.caretakerId);
     }
-  }, [activeReminder, lastSmsTime, allUsers]);
+  }, [activeReminder, lastSmsTime, allUsers, addLog]);
 
   // --- AUTHENTICATION HANDLERS ---
 
